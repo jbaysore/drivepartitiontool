@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO.Enumeration;
+using System.Runtime.InteropServices;
+using Dpt.Index.Native;
 
 namespace Dpt.Index.Scan;
 
@@ -16,6 +18,39 @@ public sealed class DirectoryScanner(long clusterSize)
     public long ClusterSize { get; } = clusterSize <= 0 ? 4096 : clusterSize;
 
     public long OnDisk(long size) => size == 0 ? 0 : (size + ClusterSize - 1) / ClusterSize * ClusterSize;
+
+    private static bool HasVariableAllocation(uint attributes) =>
+        (attributes & (uint)(FileAttributes.SparseFile | FileAttributes.Compressed)) != 0 &&
+        (attributes & (uint)(FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0;
+
+    private static long? TryReadAllocation(string path)
+    {
+        var low = Win32.GetCompressedFileSizeW(path, out var high);
+        return low == uint.MaxValue && Marshal.GetLastPInvokeError() != 0 ? null : ((long)high << 32) | low;
+    }
+
+    private long OnDisk(string directory, Item item) =>
+        (HasVariableAllocation(item.Attrs) ? TryReadAllocation(Path.Combine(directory, item.Name)) : null) ?? OnDisk(item.Size);
+
+    /// <summary>Repairs cluster estimates in an older directory-walk snapshot using only the affected file entries.</summary>
+    public static bool RefreshSavedAllocations(VolumeIndex index, CancellationToken ct)
+    {
+        var changed = false;
+        for (var i = 0; i < index.Capacity; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!index.InUse(i) || index.IsDirectory(i) || !HasVariableAllocation(index.Attributes(i))) continue;
+            var path = index.PathOf(i);
+            var info = new FileInfo(path);
+            if (!info.Exists || !HasVariableAllocation((uint)info.Attributes)) continue;
+            if (TryReadAllocation(path) is not { } bytes || bytes == index.SizeOnDisk(i)) continue;
+            index.Upsert(index.RefOf(i), index.RefOf(index.Parent(i)), index.Name(i), false,
+                index.Attributes(i), index.Size(i), bytes, index.ModifiedUtc(i).Ticks);
+            changed = true;
+        }
+
+        return changed;
+    }
 
     private readonly struct Item(string name, bool isDir, uint attrs, long size, long modified)
     {
@@ -45,7 +80,7 @@ public sealed class DirectoryScanner(long clusterSize)
         foreach (var it in top)
         {
             var r = NewRef();
-            index.BulkAdd(r, rootRef, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(it.Size), it.Modified);
+            index.BulkAdd(r, rootRef, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(index.Root, it), it.Modified);
             if (it.IsDir && (it.Attrs & (uint)FileAttributes.ReparsePoint) == 0) queue.Push((Path.Combine(index.Root, it.Name), r));
         }
 
@@ -67,7 +102,8 @@ public sealed class DirectoryScanner(long clusterSize)
             foreach (var it in items)
             {
                 var r = NewRef();
-                index.BulkAdd(r, parentRef, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(it.Size), it.Modified);
+                ct.ThrowIfCancellationRequested();
+                index.BulkAdd(r, parentRef, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(path, it), it.Modified);
                 if (it.IsDir && (it.Attrs & (uint)FileAttributes.ReparsePoint) == 0) queue.Push((Path.Combine(path, it.Name), r));
             }
         }
@@ -90,7 +126,9 @@ public sealed class DirectoryScanner(long clusterSize)
         var existing = index.Find(path);
         var fileRef = existing != VolumeIndex.NoEntry ? index.RefOf(existing) : NewRef();
         var size = isDir ? 0 : ((FileInfo)info).Length;
-        var i = index.Upsert(fileRef, index.RefOf(parent), info.Name, isDir, (uint)info.Attributes, size, OnDisk(size), info.LastWriteTimeUtc.Ticks);
+        var attrs = (uint)info.Attributes;
+        var allocated = (HasVariableAllocation(attrs) ? TryReadAllocation(path) : null) ?? OnDisk(size);
+        var i = index.Upsert(fileRef, index.RefOf(parent), info.Name, isDir, attrs, size, allocated, info.LastWriteTimeUtc.Ticks);
         if (i == VolumeIndex.NoEntry || !isDir || (info.Attributes & FileAttributes.ReparsePoint) != 0) return;
 
         var stack = new Stack<(string, ulong)>();
@@ -105,7 +143,7 @@ public sealed class DirectoryScanner(long clusterSize)
             foreach (var it in List(p))
             {
                 var childRef = known.TryGetValue(it.Name, out var k) ? k : NewRef();
-                index.Upsert(childRef, r, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(it.Size), it.Modified);
+                index.Upsert(childRef, r, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(p, it), it.Modified);
                 if (it.IsDir && (it.Attrs & (uint)FileAttributes.ReparsePoint) == 0) stack.Push((Path.Combine(p, it.Name), childRef));
             }
         }

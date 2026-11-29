@@ -197,7 +197,7 @@ public static class SearchExecutor
         var hideMask = request.IncludeHidden ? 0u : Hidden | System;
         var wantFolders = request.Kind == LargestKind.Folders;
         var take = request.TopLevelOnly && wantFolders ? request.Count * 4 : request.Count;
-        var heap = new PriorityQueue<(VolumeIndex V, int I), long>();
+        var heap = new PriorityQueue<(VolumeIndex V, int I), (long OnDisk, long Logical)>();
 
         foreach (var v in volumes)
         {
@@ -214,8 +214,8 @@ public static class SearchExecutor
                     if (!e.InUse || i == v.RootIndex || e.IsDirectory != wantFolders) continue;
                     if (e.ModifiedUtcTicks > cutoff) continue;
                     if ((e.Attributes & hideMask) != 0) continue;
-                    var size = wantFolders ? e.TotalSize : e.Size;
-                    if (heap.Count >= take && heap.TryPeek(out _, out var smallest) && size <= smallest) continue;
+                    var size = wantFolders ? (e.TotalOnDisk, e.TotalSize) : (e.SizeOnDisk, e.Size);
+                    if (heap.Count >= take && heap.TryPeek(out _, out var smallest) && size.CompareTo(smallest) <= 0) continue;
                     if (typeExts is not null)
                     {
                         var name = v.Names.AsSpan(e.NameStart, e.NameLength);
@@ -236,7 +236,7 @@ public static class SearchExecutor
         }
 
         var list = new List<(VolumeIndex V, int I, long Size)>();
-        while (heap.TryDequeue(out var item, out var s)) list.Add((item.V, item.I, s));
+        while (heap.TryDequeue(out var item, out var s)) list.Add((item.V, item.I, s.OnDisk));
         list.Reverse();
 
         if (request.TopLevelOnly && wantFolders)

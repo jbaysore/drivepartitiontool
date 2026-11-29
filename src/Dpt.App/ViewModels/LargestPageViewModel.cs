@@ -135,7 +135,8 @@ public sealed partial class LargestPageViewModel : PageViewModel
             IReadOnlyList<CatalogItem> items;
             if (DrillPath is { } drill)
             {
-                items = await catalog.ListFolderAsync(drill, cts.Token);
+                items = (await catalog.ListFolderAsync(drill, cts.Token))
+                    .OrderByDescending(i => i.SizeOnDisk).ThenByDescending(i => i.Size).ToList();
             }
             else
             {
@@ -154,14 +155,14 @@ public sealed partial class LargestPageViewModel : PageViewModel
             }
 
             if (cts.IsCancellationRequested) return;
-            var max = items.Count == 0 ? 1 : Math.Max(1, items.Max(i => i.Size));
-            Items.ReplaceAll(items.Select(i => new SizeRowViewModel(i, (double)i.Size / max)));
+            var max = items.Count == 0 ? 1 : Math.Max(1, items.Max(i => i.SizeOnDisk));
+            Items.ReplaceAll(items.Select(i => new SizeRowViewModel(i, (double)i.SizeOnDisk / max)));
             var status = Services.Catalog.Status;
             Note = status is { IsReady: false } ? "The catalog is still being built, so this list may be incomplete." : items.Count == 0 ? "Nothing matches these filters." : null;
-            var total = items.Sum(i => i.Size);
+            var total = items.Sum(i => i.SizeOnDisk);
             StatusText = DrillPath is null
-                ? $"{items.Count} largest {(ShowFolders ? "folders" : "files")} · {SizeFormatter.Format(total)} together"
-                : $"{items.Count} items · {SizeFormatter.Format(total)}";
+                ? $"{items.Count} largest {(ShowFolders ? "folders" : "files")} · {SizeFormatter.Format(total)} on disk"
+                : $"{items.Count} items · {SizeFormatter.Format(total)} on disk";
         }
         catch (OperationCanceledException)
         {

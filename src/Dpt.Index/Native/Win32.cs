@@ -12,6 +12,9 @@ internal static unsafe class Win32
     public const uint OPEN_EXISTING = 3;
     public const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    public static extern uint GetCompressedFileSizeW(string path, out uint high);
+
     public const uint FSCTL_GET_NTFS_VOLUME_DATA = 0x00090064;
     public const uint FSCTL_QUERY_USN_JOURNAL = 0x000900F4;
     public const uint FSCTL_READ_USN_JOURNAL = 0x000900BB;

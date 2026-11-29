@@ -84,7 +84,7 @@ public sealed partial class HomePageViewModel : PageViewModel
         {
             var items = await catalog.GetLargestAsync(new Dpt.Ipc.LargestRequest { Kind = Dpt.Ipc.LargestKind.Files, Count = 3, IncludeHidden = false });
             Largest.Clear();
-            foreach (var i in items) Largest.Add(new LargestEntry(i.Path, i.Name, SizeFormatter.Format(i.Size), i.IsFolder));
+            foreach (var i in items) Largest.Add(new LargestEntry(i.Path, i.Name, SizeFormatter.Format(i.SizeOnDisk), i.IsFolder));
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException)
         {

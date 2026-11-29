@@ -472,7 +472,8 @@ public sealed class VolumeIndex
     // ---------------- Snapshot ----------------
 
     private const uint SnapshotMagic = 0x44505449; // "DPTI"
-    private const int SnapshotVersion = 3; // 3: sparse/compressed files store clusters in use, not their reserved length
+    private const int SnapshotVersion = 4; // Directory walks also store sparse/compressed allocations.
+    internal bool NeedsScanAllocationRefresh { get; private set; }
 
     public void Save(Stream stream)
     {
@@ -508,7 +509,9 @@ public sealed class VolumeIndex
     public bool Load(Stream stream)
     {
         using var r = new BinaryReader(stream, System.Text.Encoding.Unicode, leaveOpen: true);
-        if (r.ReadUInt32() != SnapshotMagic || r.ReadInt32() != SnapshotVersion) return false;
+        if (r.ReadUInt32() != SnapshotMagic) return false;
+        var version = r.ReadInt32();
+        if (version != 3 && version != SnapshotVersion) return false;
         if (r.ReadUInt32() != Serial) return false;
         if (r.ReadString() != FileSystem) return false;
         JournalId = r.ReadUInt64();
@@ -535,6 +538,7 @@ public sealed class VolumeIndex
 
         SetRoot(rootRef);
         EndBulk();
+        NeedsScanAllocationRefresh = version == 3;
         return true;
     }
 

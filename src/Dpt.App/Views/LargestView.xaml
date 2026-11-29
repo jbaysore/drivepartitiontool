@@ -74,7 +74,8 @@
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
-                    <GridViewColumn Header="Size" Width="220">
+                    <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+                    <GridViewColumn Header="On disk" Width="220">
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid Width="200">
@@ -82,13 +83,12 @@
                                         <ColumnDefinition Width="70" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding SizeText}" TextAlignment="Right" Margin="0,0,8,0" />
+                                    <TextBlock Text="{Binding OnDiskText}" TextAlignment="Right" Margin="0,0,8,0" />
                                     <ProgressBar Grid.Column="1" Style="{StaticResource Meter}" Value="{Binding Fraction, Mode=OneWay}" VerticalAlignment="Center" />
                                 </Grid>
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
-                    <GridViewColumn Header="On disk" Width="90" DisplayMemberBinding="{Binding OnDiskText}" />
                     <GridViewColumn Header="Contents" Width="100" DisplayMemberBinding="{Binding FilesText}" />
                     <GridViewColumn Header="Modified" Width="100" DisplayMemberBinding="{Binding ModifiedText}" />
                     <GridViewColumn Header="Location" Width="340">

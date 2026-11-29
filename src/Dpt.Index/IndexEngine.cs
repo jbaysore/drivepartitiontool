@@ -519,9 +519,19 @@ internal sealed class VolumeWorker : IDisposable
 
         if (kind == CatalogScanKind.ServeSnapshot)
         {
+            _dirty = false;
+            if (index.NeedsScanAllocationRefresh)
+            {
+                await RunWholeVolumeWork(_ =>
+                {
+                    if (!DirectoryScanner.RefreshSavedAllocations(index, ct)) return;
+                    _dirty = true;
+                    SaveSnapshot(index);
+                }, ct);
+            }
+
             Index = index;
             _rebuild = false;
-            _dirty = false;
             SetState(VolumeState.Ready, 1, CatalogScanPolicy.SavedCatalogMessage);
             await WaitForRebuildOrShutdown(ct);
             return;
@@ -543,7 +553,8 @@ internal sealed class VolumeWorker : IDisposable
         using var watcher = kind == CatalogScanKind.WatchedFolder ? CreateWatcher(queue) : null;
         var fresh = new VolumeIndex(Root, Serial, FileSystem, Label);
         if (kind == CatalogScanKind.ThrottledWalk)
-            await WalkVolume(scanner, fresh, ct);
+            await RunWholeVolumeWork(background => scanner.ScanInto(fresh, ReportScanItems, ct, CatalogScanPolicy.VolumeWalkPause,
+                background ? CatalogScanPolicy.VolumeWalkBudget : TimeSpan.Zero), ct);
         else
             await Task.Run(() => scanner.ScanInto(fresh, ReportScanItems, ct), ct);
 
@@ -576,8 +587,8 @@ internal sealed class VolumeWorker : IDisposable
 
     private int PollDelay => Math.Min(500, (int)_engine.Options.PollInterval.TotalMilliseconds);
 
-    /// <summary>Walks one whole volume at background CPU and I/O priority. Other volume walks wait.</summary>
-    private async Task WalkVolume(DirectoryScanner scanner, VolumeIndex fresh, CancellationToken ct)
+    /// <summary>Serializes whole-volume catalog work at background CPU and I/O priority.</summary>
+    private static async Task RunWholeVolumeWork(Action<bool> work, CancellationToken ct)
     {
         await VolumeWalkGate.WaitAsync(ct);
         try
@@ -587,8 +598,7 @@ internal sealed class VolumeWorker : IDisposable
                 var background = SetThreadPriority(GetCurrentThread(), ThreadModeBackgroundBegin);
                 try
                 {
-                    scanner.ScanInto(fresh, ReportScanItems, ct, CatalogScanPolicy.VolumeWalkPause,
-                        background ? CatalogScanPolicy.VolumeWalkBudget : TimeSpan.Zero);
+                    work(background);
                 }
                 finally
                 {
