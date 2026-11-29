@@ -31,19 +31,24 @@ internal sealed class RecordBuilder
 
     public RecordBuilder ResidentData(int length) => Resident(0x80, new byte[length]);
 
-    public RecordBuilder NonResidentData(long size, long allocated, long startVcn = 0, byte[]? runs = null)
+    /// <param name="flags">Attribute flags; sparse (0x8000) or compressed (0x0001) adds the total-allocated field.</param>
+    public RecordBuilder NonResidentData(long size, long allocated, long startVcn = 0, byte[]? runs = null,
+        ushort flags = 0, long totalAllocated = 0)
     {
         runs ??= [0x11, 0x10, 0x20, 0x00]; // 16 clusters at LCN 0x20
-        var a = new byte[0x40 + runs.Length + (8 - runs.Length % 8) % 8];
+        var header = flags == 0 ? 0x40 : 0x48;
+        var a = new byte[header + runs.Length + (8 - runs.Length % 8) % 8];
         BinaryPrimitives.WriteUInt32LittleEndian(a, 0x80);
         BinaryPrimitives.WriteUInt32LittleEndian(a.AsSpan(4), (uint)a.Length);
         a[8] = 1;
+        BinaryPrimitives.WriteUInt16LittleEndian(a.AsSpan(0x0C), flags);
         BinaryPrimitives.WriteInt64LittleEndian(a.AsSpan(0x10), startVcn);
-        BinaryPrimitives.WriteUInt16LittleEndian(a.AsSpan(0x20), 0x40);
+        BinaryPrimitives.WriteUInt16LittleEndian(a.AsSpan(0x20), (ushort)header);
         BinaryPrimitives.WriteInt64LittleEndian(a.AsSpan(0x28), allocated);
         BinaryPrimitives.WriteInt64LittleEndian(a.AsSpan(0x30), size);
         BinaryPrimitives.WriteInt64LittleEndian(a.AsSpan(0x38), size);
-        runs.CopyTo(a, 0x40);
+        if (flags != 0) BinaryPrimitives.WriteInt64LittleEndian(a.AsSpan(0x40), totalAllocated);
+        runs.CopyTo(a, header);
         _attributes.Add(a);
         return this;
     }
@@ -137,6 +142,19 @@ public class MftParserTests
         MftRecordParser.TryParse(big, 71, out var b);
         Assert.Equal(5_000_000_000, b.DataSize);
         Assert.Equal(5_000_003_584, b.AllocatedSize);
+    }
+
+    [Theory]
+    [InlineData((ushort)0x8000)] // sparse, e.g. an emulator's 512 GB userdata.img holding 5.7 GB
+    [InlineData((ushort)0x0001)] // NTFS-compressed
+    public void Sparse_and_compressed_files_report_clusters_in_use(ushort flags)
+    {
+        var rec = new RecordBuilder().StandardInfo(When, 0x200).FileName(5, "userdata.img", 1)
+            .NonResidentData(549_755_813_888, 549_755_813_888, flags: flags, totalAllocated: 5_727_911_936).Build();
+        MftRecordParser.ApplyFixups(rec, 512);
+        MftRecordParser.TryParse(rec, 80, out var info);
+        Assert.Equal(549_755_813_888, info.DataSize);
+        Assert.Equal(5_727_911_936, info.AllocatedSize);
     }
 
     [Fact]

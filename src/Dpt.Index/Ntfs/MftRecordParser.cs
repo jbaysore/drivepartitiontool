@@ -38,6 +38,7 @@ public static class MftRecordParser
     public const uint AttrFileName = 0x30;
     public const uint AttrData = 0x80;
     public const uint AttrEnd = 0xFFFFFFFF;
+    private const ushort AttrFlagCompressed = 0x00FF, AttrFlagSparse = 0x8000;
 
     private const ushort FlagInUse = 0x0001;
     private const ushort FlagDirectory = 0x0002;
@@ -129,6 +130,11 @@ public static class MftRecordParser
                         if (startVcn != 0) break; // later fragments of an attribute list carry no sizes
                         info.HasData = true;
                         info.AllocatedSize = BinaryPrimitives.ReadInt64LittleEndian(a[0x28..]);
+                        // Sparse and compressed streams reserve the full length at 0x28; the clusters
+                        // actually in use are in the extended header's total-allocated field.
+                        var attrFlags = BinaryPrimitives.ReadUInt16LittleEndian(a[0x0C..]);
+                        if ((attrFlags & (AttrFlagCompressed | AttrFlagSparse)) != 0 && a.Length >= 0x48)
+                            info.AllocatedSize = BinaryPrimitives.ReadInt64LittleEndian(a[0x40..]);
                         info.DataSize = BinaryPrimitives.ReadInt64LittleEndian(a[0x30..]);
                     }
                     else

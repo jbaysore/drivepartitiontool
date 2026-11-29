@@ -472,7 +472,7 @@ public sealed class VolumeIndex
     // ---------------- Snapshot ----------------
 
     private const uint SnapshotMagic = 0x44505449; // "DPTI"
-    private const int SnapshotVersion = 2;
+    private const int SnapshotVersion = 3; // 3: sparse/compressed files store clusters in use, not their reserved length
 
     public void Save(Stream stream)
     {
