@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Enumeration;
 
 namespace Dpt.Index.Scan;
@@ -26,14 +27,19 @@ public sealed class DirectoryScanner(long clusterSize)
     }
 
     /// <summary>Full scan of <paramref name="index"/>'s root. Progress is reported per top-level folder.</summary>
-    /// <param name="pauseBetweenDirectories">When set, the walk waits this long after each directory so a whole-volume scan cannot monopolize the disk.</param>
-    public void ScanInto(VolumeIndex index, IProgress<double>? progress, CancellationToken ct, TimeSpan pauseBetweenDirectories = default)
+    /// <param name="pauseBetweenDirectories">Requested pause for a whole-volume walk, or zero for a folder walk.</param>
+    /// <param name="workBudget">If positive, pause only when this much walking time has elapsed. Otherwise pause before each subdirectory.</param>
+    public void ScanInto(VolumeIndex index, IProgress<double>? progress, CancellationToken ct,
+        TimeSpan pauseBetweenDirectories = default, TimeSpan workBudget = default)
     {
+        ct.ThrowIfCancellationRequested();
         index.BeginBulk(64 * 1024);
         var rootRef = NewRef();
         var rootInfo = new DirectoryInfo(index.Root);
         index.BulkAdd(rootRef, rootRef, "", true, (uint)rootInfo.Attributes, 0, 0, rootInfo.LastWriteTimeUtc.Ticks);
-        var top = List(index.Root);
+        var bufferSize = pauseBetweenDirectories > TimeSpan.Zero ? 64 * 1024 : 0;
+        var batchStarted = Stopwatch.GetTimestamp();
+        var top = List(index.Root, bufferSize, ct);
         var done = 0;
         var queue = new Stack<(string Path, ulong Ref)>();
         foreach (var it in top)
@@ -48,16 +54,18 @@ public sealed class DirectoryScanner(long clusterSize)
         while (queue.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
-            if (pauseBetweenDirectories > TimeSpan.Zero)
+            if (pauseBetweenDirectories > TimeSpan.Zero &&
+                (workBudget <= TimeSpan.Zero || Stopwatch.GetElapsedTime(batchStarted) >= workBudget))
             {
                 if (ct.CanBeCanceled) ct.WaitHandle.WaitOne(pauseBetweenDirectories);
                 else Thread.Sleep(pauseBetweenDirectories);
                 ct.ThrowIfCancellationRequested();
+                batchStarted = Stopwatch.GetTimestamp();
             }
 
             var (path, parentRef) = queue.Pop();
             if (topLevel.Contains(parentRef)) progress?.Report(0.99 * done++ / topCount);
-            foreach (var it in List(path))
+            foreach (var it in List(path, bufferSize, ct))
             {
                 var r = NewRef();
                 index.BulkAdd(r, parentRef, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(it.Size), it.Modified);
@@ -65,6 +73,7 @@ public sealed class DirectoryScanner(long clusterSize)
             }
         }
 
+        ct.ThrowIfCancellationRequested();
         index.SetRoot(rootRef);
         index.EndBulk();
         progress?.Report(1);
@@ -104,15 +113,19 @@ public sealed class DirectoryScanner(long clusterSize)
         }
     }
 
-    private static List<Item> List(string folder)
+    private static List<Item> List(string folder, int bufferSize = 0, CancellationToken ct = default)
     {
         var list = new List<Item>();
         try
         {
             var e = new FileSystemEnumerable<Item>(folder,
                 (ref FileSystemEntry x) => new Item(x.FileName.ToString(), x.IsDirectory, (uint)x.Attributes, x.IsDirectory ? 0 : x.Length, x.LastWriteTimeUtc.UtcDateTime.Ticks),
-                new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false, ReturnSpecialDirectories = false, AttributesToSkip = 0 });
-            list.AddRange(e);
+                new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false, ReturnSpecialDirectories = false, AttributesToSkip = 0, BufferSize = bufferSize });
+            foreach (var item in e)
+            {
+                ct.ThrowIfCancellationRequested();
+                list.Add(item);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -24,8 +24,11 @@ public static class CatalogScanPolicy
 
     public const string SavedCatalogMessage = "saved catalog";
 
-    /// <summary>Gap between directories on a whole-volume walk, so the disk stays available to the rest of Windows.</summary>
+    /// <summary>Requested wait between batches, or between directories if background priority is unavailable.</summary>
     public static readonly TimeSpan VolumeWalkPause = TimeSpan.FromMilliseconds(1);
+
+    /// <summary>Elapsed walking time before pausing at the next directory boundary.</summary>
+    public static readonly TimeSpan VolumeWalkBudget = TimeSpan.FromMilliseconds(25);
 
     public static bool IsWholeVolume(string root)
     {

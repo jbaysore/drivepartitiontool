@@ -585,7 +585,8 @@ internal sealed class VolumeWorker : IDisposable
                 var background = SetThreadPriority(GetCurrentThread(), ThreadModeBackgroundBegin);
                 try
                 {
-                    scanner.ScanInto(fresh, new Progress(this), ct, CatalogScanPolicy.VolumeWalkPause);
+                    scanner.ScanInto(fresh, new Progress(this), ct, CatalogScanPolicy.VolumeWalkPause,
+                        background ? CatalogScanPolicy.VolumeWalkBudget : TimeSpan.Zero);
                 }
                 finally
                 {
