@@ -36,6 +36,8 @@ Use the SID of the account that will use the app if the administrator account di
 
 Daily logs are under `%LOCALAPPDATA%\DrivePartitionTool\logs`. Unexpected startup/dispatcher failures produce a standalone crash report and close the app rather than continuing in an unknown state. If the normal data location is unusable, the report goes under `%TEMP%\DrivePartitionTool\crash-reports`. Reports include exception details, version, process and OS information. Review unfinished operations before retrying them.
 
+On the owner's PC, Project Hub keeps an installed copy current: within a few minutes of a new commit on local `main` it runs `scripts/rebuild-deployed.ps1`, which builds that commit in `%LOCALAPPDATA%\DrivePartitionToolDeployment\source` with `publish.ps1` and installs it to `%LOCALAPPDATA%\Programs\DrivePartitionTool` (the desktop shortcut's target), keeping the previous install as `.previous`. It never closes a running copy; the finished build waits as `.pending` and installs once the app is closed. Build output is in Project Hub's `logs/drivepartitiontool-build.log`.
+
 Before removing or relocating a package that handles folders, turn that integration off. Copy/extract the next package to a fresh permanent folder, launch it and re-enable integration if wanted. Per-user data stays in its existing location. Keep the previous package until the new one is verified.
 
 ## Building and verifying a package from the repository
