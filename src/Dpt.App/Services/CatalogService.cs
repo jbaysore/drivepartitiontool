@@ -169,13 +169,15 @@ public sealed class CatalogService : IFolderSizeSource, IDisposable
 
         var v = scanning[0];
         var title = $"Scanning {v.Root.TrimEnd('\\')}";
+        var usesMft = v.Mode == "MFT";
         if (_activity is null || !_activity.IsRunning) _activity = _services.Activity.Start(title);
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (_activity is null) return;
-            _activity.Title = title + (scanning.Count > 1 ? $" (+{scanning.Count - 1})" : "");
-            _activity.Progress = v.Progress;
-            _activity.Detail = v.Message ?? $"{v.Items:N0} items so far";
+            var detail = usesMft ? "" : $" · {v.Items:N0} items found";
+            _activity.Title = title + detail + (scanning.Count > 1 ? $" (+{scanning.Count - 1})" : "");
+            _activity.Progress = usesMft ? v.Progress : -1;
+            _activity.Detail = v.Message ?? (usesMft ? $"{v.Items:N0} items so far" : "");
         });
     }
 

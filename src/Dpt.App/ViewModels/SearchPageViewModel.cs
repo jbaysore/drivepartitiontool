@@ -160,7 +160,12 @@ public sealed partial class SearchPageViewModel : PageViewModel
         var scanning = status?.Volumes.Where(v => v.Selected && v.State is VolumeState.Scanning or VolumeState.Waiting).ToList() ?? [];
         CatalogNote = scanning.Count == 0
             ? null
-            : "Still cataloguing " + string.Join(", ", scanning.Select(v => $"{v.Root.TrimEnd('\\')} ({v.Progress:P0})")) + " — results may be incomplete.";
+            : "Still cataloguing " + string.Join(", ", scanning.Select(v =>
+            {
+                var progress = v.State == VolumeState.Waiting ? "waiting"
+                    : v.Mode == "MFT" ? $"{v.Progress:P0}" : $"{v.Items:N0} items found";
+                return $"{v.Root.TrimEnd('\\')} ({progress})";
+            })) + " — results may be incomplete.";
     }
 
     private Dictionary<string, double> LocationBoosts()

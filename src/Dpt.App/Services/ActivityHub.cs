@@ -33,8 +33,13 @@ public sealed partial class ActivityItem : ObservableObject
     public bool KeepsAppRunning { get; }
 
     public string ProgressText => Progress < 0 ? "" : $"{Progress * 100:0}%";
+    public bool IsProgressIndeterminate => Progress < 0;
 
-    partial void OnProgressChanged(double value) => OnPropertyChanged(nameof(ProgressText));
+    partial void OnProgressChanged(double value)
+    {
+        OnPropertyChanged(nameof(ProgressText));
+        OnPropertyChanged(nameof(IsProgressIndeterminate));
+    }
 
     [RelayCommand]
     private void Cancel()

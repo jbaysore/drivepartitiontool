@@ -290,6 +290,7 @@ internal sealed class VolumeWorker : IDisposable
     private volatile bool _selected;
     private volatile bool _rebuild;
     private double _progress;
+    private long _scanItems;
     private string? _message;
     private DateTime _lastSnapshot = DateTime.UtcNow;
     private bool _dirty;
@@ -321,7 +322,7 @@ internal sealed class VolumeWorker : IDisposable
         Selected = _selected,
         State = _selected ? State : VolumeState.NotSelected,
         Progress = State == VolumeState.Ready ? 1 : _progress,
-        Items = Index?.LiveCount ?? 0,
+        Items = State == VolumeState.Scanning && !_useMft ? Interlocked.Read(ref _scanItems) : Index?.LiveCount ?? 0,
         Mode = _useMft ? "MFT" : "Scan",
         LastUpdatedUtc = Index?.LastUpdatedUtc,
         Message = _message,
@@ -526,11 +527,12 @@ internal sealed class VolumeWorker : IDisposable
             return;
         }
 
+        Interlocked.Exchange(ref _scanItems, 0);
         if (fromSnapshot)
         {
             // Folder roots: serve the snapshot immediately, refresh in the background.
             Index = index;
-            SetState(VolumeState.Scanning, 0.5, "Refreshing");
+            SetState(VolumeState.Scanning, message: "Refreshing");
         }
         else
         {
@@ -543,7 +545,7 @@ internal sealed class VolumeWorker : IDisposable
         if (kind == CatalogScanKind.ThrottledWalk)
             await WalkVolume(scanner, fresh, ct);
         else
-            await Task.Run(() => scanner.ScanInto(fresh, fromSnapshot ? null : new Progress(this), ct), ct);
+            await Task.Run(() => scanner.ScanInto(fresh, ReportScanItems, ct), ct);
 
         fresh.LastUpdatedUtc = DateTime.UtcNow;
         Index = fresh;
@@ -585,7 +587,7 @@ internal sealed class VolumeWorker : IDisposable
                 var background = SetThreadPriority(GetCurrentThread(), ThreadModeBackgroundBegin);
                 try
                 {
-                    scanner.ScanInto(fresh, new Progress(this), ct, CatalogScanPolicy.VolumeWalkPause,
+                    scanner.ScanInto(fresh, ReportScanItems, ct, CatalogScanPolicy.VolumeWalkPause,
                         background ? CatalogScanPolicy.VolumeWalkBudget : TimeSpan.Zero);
                 }
                 finally
@@ -599,6 +601,8 @@ internal sealed class VolumeWorker : IDisposable
             VolumeWalkGate.Release();
         }
     }
+
+    private void ReportScanItems(long count) => Interlocked.Exchange(ref _scanItems, count);
 
     private FileSystemWatcher? CreateWatcher(ConcurrentQueue<(WatcherChangeTypes, string, string?)> queue)
     {

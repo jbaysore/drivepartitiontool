@@ -22,7 +22,8 @@ public sealed partial class VolumeRowViewModel(VolumeStatus status, Action<Volum
             : string.IsNullOrEmpty(Status.Message)
                 ? $"Ready · {Status.Items:N0} items · updates while the app is open"
                 : $"Ready · {Status.Items:N0} items · {Status.Message}",
-        VolumeState.Scanning => $"Scanning… {Status.Progress:P0} · {Status.Items:N0} items",
+        VolumeState.Scanning when Status.Mode == "MFT" => $"Scanning… {Status.Progress:P0}",
+        VolumeState.Scanning => $"Scanning… {Status.Items:N0} items found",
         VolumeState.Waiting => "Waiting",
         VolumeState.NotSelected => "Not searched",
         VolumeState.Unavailable => "Not connected",

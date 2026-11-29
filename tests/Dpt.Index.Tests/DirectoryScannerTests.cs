@@ -31,7 +31,7 @@ public sealed class DirectoryScannerTests : IDisposable
     }
 
     [Fact]
-    public void Cancellation_before_reading_entries_aborts_the_scan()
+    public void Cancellation_after_root_listing_aborts_the_scan()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root, "photos"));
         File.WriteAllText(Path.Combine(folder.FullName, "example.txt"), "example");
@@ -39,14 +39,22 @@ public sealed class DirectoryScannerTests : IDisposable
         using var cts = new CancellationTokenSource();
 
         Assert.Throws<OperationCanceledException>(() => new DirectoryScanner(4096).ScanInto(index,
-            new ScanProgress(_ => cts.Cancel()), cts.Token, CatalogScanPolicy.VolumeWalkPause, CatalogScanPolicy.VolumeWalkBudget));
+            _ => cts.Cancel(), cts.Token, CatalogScanPolicy.VolumeWalkPause, CatalogScanPolicy.VolumeWalkBudget));
         Assert.Equal(VolumeIndex.NoEntry, index.RootIndex);
     }
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
-
-    private sealed class ScanProgress(Action<double> report) : IProgress<double>
+    [Fact]
+    public void Item_count_advances_inside_one_top_level_folder()
     {
-        public void Report(double value) => report(value);
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "photos", "2026"));
+        File.WriteAllText(Path.Combine(folder.FullName, "example.txt"), "example");
+        var index = new VolumeIndex(_root, 0, "NTFS", "");
+        var reported = new List<long>();
+
+        new DirectoryScanner(4096).ScanInto(index, reported.Add, CancellationToken.None);
+
+        Assert.Equal(new long[] { 1, 2, 3 }, reported);
     }
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
 }

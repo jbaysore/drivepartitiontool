@@ -133,7 +133,9 @@
                                     <TextBlock Margin="7,0,7,0" FontSize="11" Foreground="{DynamicResource DptMuted}" MaxWidth="260" TextTrimming="CharacterEllipsis"
                                                Text="{Binding Activity.Current.Title}" VerticalAlignment="Center" />
                                     <ProgressBar Width="38" Height="3" Style="{StaticResource Meter}" Foreground="{DynamicResource DptGreen}" Background="{DynamicResource DptBorder}"
-                                                 Value="{Binding Activity.Current.Progress, Mode=OneWay}" IsIndeterminate="False" VerticalAlignment="Center" />
+                                                 Value="{Binding Activity.Current.Progress, Mode=OneWay}"
+                                                 Visibility="{Binding Activity.Current.IsProgressIndeterminate, Converter={StaticResource BoolToCollapsed}}"
+                                                 VerticalAlignment="Center" />
                                     <TextBlock Margin="7,0,0,0" FontSize="11" Foreground="{DynamicResource DptMuted}" Text="{Binding Activity.Current.ProgressText}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>
@@ -312,8 +314,18 @@
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                                                     <TextBlock Text="{Binding Detail}" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" />
-                                                    <ProgressBar Style="{StaticResource Meter}" Height="4" Margin="0,5,0,0" Value="{Binding Progress, Mode=OneWay}"
-                                                                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisible}}" />
+                                                    <ProgressBar Height="4" Margin="0,5,0,0" Value="{Binding Progress, Mode=OneWay}">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource Meter}">
+                                                                <Setter Property="Visibility" Value="{Binding IsRunning, Converter={StaticResource BoolToVisible}}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsProgressIndeterminate}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Top"
                                                             Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisible}}">

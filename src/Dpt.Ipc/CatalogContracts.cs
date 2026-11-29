@@ -19,9 +19,10 @@ public sealed record VolumeStatus
     public bool Selected { get; init; }
     public VolumeState State { get; init; }
 
-    /// <summary>0..1 while scanning; 1 when ready.</summary>
+    /// <summary>Fraction complete for MFT scans; 1 when ready.</summary>
     public double Progress { get; init; }
 
+    /// <summary>Items found so far during a directory walk, or the number of indexed items when ready.</summary>
     public long Items { get; init; }
 
     /// <summary>"MFT" (direct NTFS read + change journal) or "Scan" (directory walk + watcher).</summary>

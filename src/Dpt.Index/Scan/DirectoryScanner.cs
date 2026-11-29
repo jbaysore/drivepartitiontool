@@ -26,10 +26,10 @@ public sealed class DirectoryScanner(long clusterSize)
         public readonly long Modified = modified;
     }
 
-    /// <summary>Full scan of <paramref name="index"/>'s root. Progress is reported per top-level folder.</summary>
+    /// <summary>Full scan of <paramref name="index"/>'s root, reporting the number of items found.</summary>
     /// <param name="pauseBetweenDirectories">Requested pause for a whole-volume walk, or zero for a folder walk.</param>
     /// <param name="workBudget">If positive, pause only when this much walking time has elapsed. Otherwise pause before each subdirectory.</param>
-    public void ScanInto(VolumeIndex index, IProgress<double>? progress, CancellationToken ct,
+    public void ScanInto(VolumeIndex index, Action<long>? reportItems, CancellationToken ct,
         TimeSpan pauseBetweenDirectories = default, TimeSpan workBudget = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -39,8 +39,8 @@ public sealed class DirectoryScanner(long clusterSize)
         index.BulkAdd(rootRef, rootRef, "", true, (uint)rootInfo.Attributes, 0, 0, rootInfo.LastWriteTimeUtc.Ticks);
         var bufferSize = pauseBetweenDirectories > TimeSpan.Zero ? 64 * 1024 : 0;
         var batchStarted = Stopwatch.GetTimestamp();
-        var top = List(index.Root, bufferSize, ct);
-        var done = 0;
+        var top = List(index.Root, bufferSize, ct, reportItems);
+        long itemsFound = top.Count;
         var queue = new Stack<(string Path, ulong Ref)>();
         foreach (var it in top)
         {
@@ -49,8 +49,6 @@ public sealed class DirectoryScanner(long clusterSize)
             if (it.IsDir && (it.Attrs & (uint)FileAttributes.ReparsePoint) == 0) queue.Push((Path.Combine(index.Root, it.Name), r));
         }
 
-        var topCount = Math.Max(1, queue.Count);
-        var topLevel = new HashSet<ulong>(queue.Select(q => q.Ref));
         while (queue.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
@@ -64,8 +62,9 @@ public sealed class DirectoryScanner(long clusterSize)
             }
 
             var (path, parentRef) = queue.Pop();
-            if (topLevel.Contains(parentRef)) progress?.Report(0.99 * done++ / topCount);
-            foreach (var it in List(path, bufferSize, ct))
+            var items = List(path, bufferSize, ct, reportItems, itemsFound);
+            itemsFound += items.Count;
+            foreach (var it in items)
             {
                 var r = NewRef();
                 index.BulkAdd(r, parentRef, it.Name, it.IsDir, it.Attrs, it.Size, OnDisk(it.Size), it.Modified);
@@ -76,7 +75,6 @@ public sealed class DirectoryScanner(long clusterSize)
         ct.ThrowIfCancellationRequested();
         index.SetRoot(rootRef);
         index.EndBulk();
-        progress?.Report(1);
     }
 
     /// <summary>Adds (or refreshes) a path and, for folders, everything under it. Caller holds the write lock.</summary>
@@ -113,7 +111,8 @@ public sealed class DirectoryScanner(long clusterSize)
         }
     }
 
-    private static List<Item> List(string folder, int bufferSize = 0, CancellationToken ct = default)
+    private static List<Item> List(string folder, int bufferSize = 0, CancellationToken ct = default,
+        Action<long>? reportItems = null, long itemsFound = 0)
     {
         var list = new List<Item>();
         try
@@ -125,12 +124,14 @@ public sealed class DirectoryScanner(long clusterSize)
             {
                 ct.ThrowIfCancellationRequested();
                 list.Add(item);
+                if ((list.Count & 1023) == 0) reportItems?.Invoke(itemsFound + list.Count);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
 
+        if (list.Count > 0) reportItems?.Invoke(itemsFound + list.Count);
         return list;
     }
 }
